@@ -178,6 +178,7 @@ body{font-size:var(--text-base);line-height:1.5;font-weight:400;-webkit-font-smo
 .side-rui{display:block;width:172px;max-width:100%;height:auto;filter:drop-shadow(0 3px 8px rgba(38,66,92,.18))}
 @media(max-width:760px){.sidebrand{padding:0 0 7px}.side-rui{width:156px}}
 </style><style id="compact-tuning">
+.news-pages{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.news-pages button{border:1px solid #ffffff9c;background:#edf5fb80;border-radius:8px;padding:4px 8px;font-size:11px;color:inherit;cursor:pointer}.news-pages button.selected{background:#34536d;color:#fff;border-color:#34536d}
 /* 整体更紧凑 + 品牌字居中 */
 .sidebrand{justify-content:center;padding:0 0 10px}
 .side-rui{width:172px}
@@ -227,7 +228,7 @@ body{font-size:var(--text-base);line-height:1.5;font-weight:400;-webkit-font-smo
 <section class="glass panel news-panel" aria-label="最新新闻">
 <div class="widget-head"><div class="widget-label">▤　最新新闻</div><button class="mini" id="newsRefresh" aria-label="刷新新闻">刷新</button></div>
 <div class="news-tabs"><button id="techTab" class="selected" aria-pressed="true">科技</button><button id="sportTab" aria-pressed="false">体育</button><button id="gameTab" aria-pressed="false">游戏</button><select id="newsSource" class="news-source" aria-label="选择新闻来源"></select></div>
-<div id="newsList" class="news-list" aria-live="polite"></div><div class="sub" id="newsStatus"></div>
+<div id="newsList" class="news-list" aria-live="polite"></div><div id="newsPages" class="news-pages" aria-label="新闻分页"></div><div class="sub" id="newsStatus"></div>
 </section>
 </div>
 
@@ -494,11 +495,16 @@ async function load(force=false){
  $('newsStatus').textContent='正在获取新闻…';
  try{
   let items;
-  if(location.protocol!=='file:'){
-   const r=await fetch('/api/news?category='+id+(force?'&refresh=1':''),{cache:'no-store',signal:AbortSignal.timeout(18000)});if(!r.ok)throw Error();items=(await r.json()).items;
-  }else{
+  const viaRss2json=async()=>{
    const r=await fetch('https://api.rss2json.com/v1/api.json?'+new URLSearchParams({rss_url:f.url}),{signal:AbortSignal.timeout(18000)});if(!r.ok)throw Error();
-   const d=await r.json();if(d.status!=='ok')throw Error();items=d.items.map(x=>({title:x.title,link:x.link,date:x.pubDate}));
+   const d=await r.json();if(d.status!=='ok')throw Error();return d.items.map(x=>({title:x.title,link:x.link,date:x.pubDate}));
+  };
+  if(location.protocol!=='file:'){
+   try{
+    const r=await fetch('/api/news?category='+id+(force?'&refresh=1':''),{cache:'no-store',signal:AbortSignal.timeout(18000)});if(!r.ok)throw Error();items=(await r.json()).items;
+   }catch(e){items=await viaRss2json();}
+  }else{
+   items=await viaRss2json();
   }
   if(!Array.isArray(items)||!items.length)throw Error();
   const unchanged=cache[id]&&JSON.stringify(cache[id].items)===JSON.stringify(items);cache[id]={items,at:Date.now()};if(seq!==request)return;show(items);
