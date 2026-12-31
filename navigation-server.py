@@ -2,16 +2,19 @@
 """Local launcher for the navigation dashboard and its public RSS feeds."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, unquote
 from urllib.request import Request, urlopen
 import html
 import json
+import mimetypes
+import os
 import re
 import time
 import webbrowser
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent
+WORKBENCH = Path(os.environ["WORKBENCH_DIR"]).expanduser().resolve() if os.environ.get("WORKBENCH_DIR") else None
 FEEDS = {
     "solidot": "https://www.solidot.org/index.rss",
     "football": "https://news.baidu.com/n?cmd=4&class=chinasoccer&tn=rss",
@@ -68,8 +71,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
-        if parsed.path in ("/", "/index.html"):
-            self.send_content(200, "text/html; charset=utf-8", (ROOT / "index.html").read_bytes())
+        if parsed.path in ("/", "/navigation-wide.html"):
+            self.send_content(200, "text/html; charset=utf-8", (ROOT / "navigation-wide.html").read_bytes())
+        elif parsed.path.startswith("/workbench/"):
+            if WORKBENCH is None:
+                self.send_content(404, "text/plain; charset=utf-8", "请配置 WORKBENCH_DIR 后重启服务".encode("utf-8"))
+                return
+            relative = unquote(parsed.path[len("/workbench/"):])
+            target = (WORKBENCH / relative).resolve()
+            if not target.is_relative_to(WORKBENCH) or not target.is_file():
+                self.send_content(404, "text/plain; charset=utf-8", "文件不存在".encode("utf-8"))
+                return
+            try:
+                content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+                if content_type.startswith("text/"):
+                    content_type += "; charset=utf-8"
+                self.send_content(200, content_type, target.read_bytes())
+            except OSError:
+                self.send_content(500, "text/plain; charset=utf-8", "文件读取失败".encode("utf-8"))
         elif parsed.path == "/api/news":
             category = parse_qs(parsed.query).get("category", ["tech"])[0]
             if category not in FEEDS:
